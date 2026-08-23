@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AI Key Remap</string>
+    <string name="service_description">Listens for AI-button broadcasts to remap actions.</string>
+</resources>
