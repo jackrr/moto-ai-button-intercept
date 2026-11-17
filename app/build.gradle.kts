@@ -13,6 +13,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.2"
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     buildTypes {
@@ -35,4 +36,23 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+val sherpaVersion = "2.0.1"
+val sherpaAar = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaVersion.aar").asFile
+
+val downloadSherpa by tasks.registering {
+    outputs.file(sherpaAar)
+    onlyIf { !sherpaAar.exists() }
+    doLast {
+        sherpaAar.parentFile.mkdirs()
+        val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar"
+        uri(url).toURL().openStream().use { input -> sherpaAar.outputStream().use { input.copyTo(it) } }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(downloadSherpa) }
+
+dependencies {
+    implementation(files(sherpaAar))
 }

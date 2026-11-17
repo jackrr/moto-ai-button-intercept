@@ -13,8 +13,17 @@ object ActionDispatcher {
         when (action) {
             ACTION_DICTATION -> launchDictation(context)
             ACTION_GOOGLE_SEARCH -> launchGoogleSearch(context)
+            ACTION_RECORD -> toggleRecording(context)
             else -> launchApp(context, action)
         }
+    }
+
+    private fun toggleRecording(context: Context) {
+        val intent = Intent(context, RecordActivity::class.java).apply {
+            action = RecordActivity.ACTION_TOGGLE
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }
 
     private fun launchGoogleSearch(context: Context) {
@@ -35,6 +44,10 @@ object ActionDispatcher {
     }
 
     private fun launchDictation(context: Context) {
+        if (DictationService.isRecording) {
+            DictationService.stop(context)
+            return
+        }
         val intent = Intent(context, DictationActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

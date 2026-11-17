@@ -7,7 +7,16 @@ configurable tap window) to any one of:
 
 - launching an installed app
 - google search
-- google dictation (speech-to-text in current focused input)
+- dictation (press to start, press again to stop; transcribed on-device with
+  Parakeet TDT 0.6B v2 (English) via sherpa-onnx and inserted into the focused input, or
+  copied to the clipboard if none; download the ~670 MB model from the main
+  screen first)
+- voice recorder (press to start, press again to stop; on save, speak the
+  file name and press Done or the AI key, then it autosaves as WAV to `Recordings/` after 2s unless you
+  re-record the name)
+
+Phone open and phone closed (detected via the hinge angle sensor) have
+separate mappings. Unset closed mappings fall back to the open mapping.
 
 Tested on Moto Razr Ultra 2025.
 
