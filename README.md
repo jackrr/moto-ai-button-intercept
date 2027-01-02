@@ -21,3 +21,10 @@ separate mappings. Unset closed mappings fall back to the open mapping.
 Tested on Moto Razr Ultra 2025.
 
 
+
+## Install
+
+Latest `main` build: <https://github.com/jackrr/moto-ai-button-intercept/releases/latest/download/aikey.apk>
+
+Every pull request gets a comment with an install link for its build. All builds share one
+signing key and app id, so each installs over the last.

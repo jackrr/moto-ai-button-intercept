@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_SUFFIX: ${{ github.event_name == 'pull_request' && format('-pr{0}', github.event.number) || '-main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode release keystore
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        if: env.RELEASE_KEYSTORE_B64 != ''
+        run: |
+          echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Lint, test and build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports
+          path: app/build/reports/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/debug/app-debug.apk
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: ./gradlew connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-reports
+          path: app/build/reports/androidTests/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    # fork PRs get no secrets, so their release APK isn't signed with the release key
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require release key
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        if: env.RELEASE_KEYSTORE_B64 == ''
+        run: |
+          echo "::error::RELEASE_KEYSTORE_B64 is not set; an APK signed with the runner's debug key would not install over earlier builds"
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+      - name: Publish prerelease
+        env:
+          PR: ${{ github.event.number }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERSION: 0.2${{ github.event_name == 'pull_request' && format('-pr{0}', github.event.number) || '-main' }} (${{ github.run_number }})
+        run: |
+          if [ -n "$PR" ]; then
+            tag="pr-$PR"; apk="aikey-pr$PR.apk"; title="PR #$PR"; flags="--prerelease"
+          else
+            tag="main-latest"; apk="aikey.apk"; title="main"; flags="--latest"
+          fi
+          mv release/app-release.apk "$apk"
+          gh release delete "$tag" --cleanup-tag -y || true
+          gh release create "$tag" "$apk" $flags --target "$SHA" --title "$title" \
+            --notes "Version $VERSION, commit $SHA. Built by ${{ github.server_url }}/$GH_REPO/actions/runs/${{ github.run_id }}"
+          url="${{ github.server_url }}/$GH_REPO/releases/download/$tag/$apk"
+          echo "Install: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "URL=$url" >> "$GITHUB_ENV"
+      - name: Comment install link on PR
+        if: github.event_name == 'pull_request'
+        env:
+          PR: ${{ github.event.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          marker="<!-- aikey-install -->"
+          body="$marker
+          **Install on phone:** [aikey-pr$PR.apk]($URL)
+
+          Commit \`${SHA:0:7}\`, build ${{ github.run_number }}. Replaces the installed app (same app id, same key)."
+          id=$(gh api "repos/$GH_REPO/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GH_REPO/issues/comments/$id" -f body="$body"
+          else
+            gh pr comment "$PR" --body "$body"
+          fi
