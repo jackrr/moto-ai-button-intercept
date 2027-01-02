@@ -1,6 +1,7 @@
 package com.jackratner.aikey
 
 import android.app.UiAutomation
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.ParcelFileDescriptor
@@ -85,13 +86,18 @@ class AiKeyE2ETest {
     }
 
     private fun enableService() {
-        val id = "${context.packageName}/${AiKeyAccessibilityService::class.java.name}"
+        val component = ComponentName(context, AiKeyAccessibilityService::class.java)
+        val id = component.flattenToString()
         shell("settings put secure enabled_accessibility_services $id")
         shell("settings put secure accessibility_enabled 1")
         val manager = context.getSystemService(AccessibilityManager::class.java)
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
-        while (manager.getEnabledAccessibilityServiceList(-1).none { it.id == id }) {
-            check(System.currentTimeMillis() < deadline) { "accessibility service $id never enabled" }
+        while (manager.getEnabledAccessibilityServiceList(-1).none { ComponentName.unflattenFromString(it.id) == component }) {
+            check(System.currentTimeMillis() < deadline) {
+                "accessibility service $id never enabled; enabled: " +
+                    manager.getEnabledAccessibilityServiceList(-1).map { it.id } +
+                    ", setting: " + shell("settings get secure enabled_accessibility_services").trim()
+            }
             Thread.sleep(200)
         }
         // let onServiceConnected register the AI key receiver
