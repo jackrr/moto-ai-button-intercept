@@ -23,7 +23,6 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 
-private const val CLOSED_MAX_HINGE_ANGLE = 30f
 const val STATUS_RED = 0xE0D32F2F.toInt()
 const val STATUS_GRAY = 0xE0303030.toInt()
 
@@ -80,7 +79,6 @@ class AiKeyAccessibilityService : AccessibilityService() {
         }
         if (hideAfterMs != null) handler.postDelayed(hideStatus, hideAfterMs)
     }
-    private var tapCount = 0
     private var hingeAngle: Float? = null
 
     private val hingeListener = object : SensorEventListener {
@@ -91,15 +89,16 @@ class AiKeyAccessibilityService : AccessibilityService() {
         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
     }
 
-    private fun foldState(): FoldState {
-        val angle = hingeAngle ?: return FoldState.OPEN
-        return if (angle < CLOSED_MAX_HINGE_ANGLE) FoldState.CLOSED else FoldState.OPEN
-    }
+    private val tapCounter = TapCounter(object : Scheduler {
+        override fun schedule(delayMs: Long, task: Runnable) {
+            handler.postDelayed(task, delayMs)
+        }
 
-    private val resolveTaps = Runnable {
-        val taps = tapCount
-        tapCount = 0
-        val state = foldState()
+        override fun cancel(task: Runnable) {
+            handler.removeCallbacks(task)
+        }
+    }) { taps ->
+        val state = foldStateFor(hingeAngle)
         Log.i(tag, "resolved gesture: $taps tap(s), $state (hinge=$hingeAngle)")
         val action = Prefs.resolveAction(this, state, taps)
         if (action != null) {
@@ -111,9 +110,7 @@ class AiKeyAccessibilityService : AccessibilityService() {
 
     private val aiKeyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            tapCount++
-            handler.removeCallbacks(resolveTaps)
-            handler.postDelayed(resolveTaps, Prefs.getWindowMs(this@AiKeyAccessibilityService).toLong())
+            tapCounter.tap(Prefs.getWindowMs(this@AiKeyAccessibilityService).toLong())
         }
     }
 
@@ -141,7 +138,7 @@ class AiKeyAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         instance = null
-        handler.removeCallbacks(resolveTaps)
+        tapCounter.cancel()
         handler.removeCallbacks(hideStatus)
         hideStatus.run()
         getSystemService(SensorManager::class.java).unregisterListener(hingeListener)

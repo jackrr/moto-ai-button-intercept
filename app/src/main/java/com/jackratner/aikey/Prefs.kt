@@ -25,7 +25,7 @@ object Prefs {
         store(context).getString(keyFor(state, taps), null)
 
     fun resolveAction(context: Context, state: FoldState, taps: Int): String? =
-        getAction(context, state, taps) ?: getAction(context, FoldState.OPEN, taps)
+        resolveGestureAction(state, taps) { s, t -> getAction(context, s, t) }
 
     fun setAction(context: Context, state: FoldState, taps: Int, action: String?) {
         store(context).edit().putString(keyFor(state, taps), action).apply()
